@@ -19,7 +19,7 @@ ARG FLAVOR
 ARG IMAGE_VERSION
 ARG SOURCE_DATE_EPOCH
 ARG CREATED
-ARG GIT_SHA
+ARG REVISION
 
 FROM --platform=${BUILDPLATFORM} ${GO_IMAGE} AS compile
 
@@ -87,14 +87,14 @@ ARG CLOUDFLARED_VERSION
 ARG FLAVOR
 ARG IMAGE_VERSION
 ARG CREATED
-ARG GIT_SHA
+ARG REVISION
 
 COPY --from=build /rootfs/ /
 
 LABEL org.opencontainers.image.title="cloudflared" \
     org.opencontainers.image.description="Minimal, hardened cloudflared Docker image built from the tagged source." \
     org.opencontainers.image.version="${CLOUDFLARED_VERSION}${FLAVOR:+-}${FLAVOR}-v${IMAGE_VERSION}" \
-    org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.revision="${REVISION}" \
     org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.licenses="AGPL-3.0-or-later AND Apache-2.0" \
     org.opencontainers.image.authors="PeakImages" \
