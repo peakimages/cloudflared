@@ -35,6 +35,7 @@ main() {
 	update_dockerfile
 	link_release_notes
 	write_notes
+	update_version
 	update_changelog
 }
 
@@ -149,6 +150,15 @@ write_notes() {
 		printf -- '## Changes\n\n- Bump cloudflared version from v%s to v%s, see %s\n' "$pinned" "$version" "$notes"
 		[ -z "$dropped" ] || printf -- '- Drop %s from the dependency patch, as cloudflared v%s already requires the fixed versions\n' "$dropped" "$version"
 	} > "$BODY_FILE"
+}
+
+update_version() {
+	[ -n "$new_image_version" ] || return 0
+	[ "$new_image_version" != "$image_version" ] || return 0
+	jq --tab --arg version "$new_image_version" '.stable.image = $version' "$VERSION_FILE" > "$WORK_DIR/release.json"
+	cp "$WORK_DIR/release.json" "$VERSION_FILE"
+	printf -- '- Bump image version from v%s to v%s, the merge publishes it\n' "$image_version" "$new_image_version" >> "$BODY_FILE"
+	ok "$VERSION_FILE sets the stable version $image_version → $BOLD$new_image_version$RESET"
 }
 
 update_changelog() {
