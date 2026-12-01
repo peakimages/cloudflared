@@ -81,7 +81,7 @@ RUN sh /src/sbom.sh peakimages/cloudflared "PeakImages cloudflared" \
         "generic|cloudflared|${CLOUDFLARED_VERSION}|Apache-2.0|cloudflare:cloudflared|/usr/local/bin/cloudflared" \
         "apk|ca-certificates-bundle|/etc/ssl/certs/ca-certificates.crt"
 
-FROM scratch AS final
+FROM scratch AS runtime
 
 ARG DISTRO
 ARG CLOUDFLARED_VERSION
