@@ -26,6 +26,7 @@ main() {
 	[ -z "$OPTION" ] || die "'$OPTION' is not an option, expected none"
 	read_newest_release
 	compare_with_pinned
+	check_unreleased
 	compare_go_versions
 	compare_build_files
 	list_dropped_dependencies
@@ -51,6 +52,21 @@ compare_with_pinned() {
 		exit 0
 	fi
 	info "GitHub lists cloudflared $BOLD$version$RESET, $pinned is pinned"
+	update="cloudflared $version" bump="none"
+}
+
+check_unreleased() {
+	local current
+	current="$(git branch --show-current)"
+	image_version="$(jq -r .stable.image "$VERSION_FILE")"
+	new_image_version=
+	if [[ "$current" =~ ^(next|release/v[0-9]+\.[0-9]+)$ ]]; then
+		info "$current publishes prereleases only, the next one ships $update"
+	elif [ "$image_version" = 0.0.0 ]; then
+		info "$VERSION_FILE sets 0.0.0, the first release ships $update"
+	else
+		new_image_version="$(next_version "$image_version" "$bump")"
+	fi
 }
 
 compare_go_versions() {
@@ -133,13 +149,9 @@ write_notes() {
 }
 
 update_changelog() {
-	local branch tag
-	branch="$(git branch --show-current)"
-	if [[ "$branch" =~ ^(next|release/v[0-9]+\.[0-9]+)$ ]]; then
-		info "$branch publishes prereleases only, the next one ships cloudflared $version"
-		return
-	fi
-	tag="v$version-v$(jq -r .stable.image "$VERSION_FILE")"
+	local tag
+	[ -n "$new_image_version" ] || return 0
+	tag="v$version-v$new_image_version"
 	awk -v heading="## [$tag] - $(date +%Y-%m-%d)" -v notes="$WORK_DIR/notes.md" '
 		/^## \[v/ && !added {
 			print heading "\n"
@@ -150,7 +162,17 @@ update_changelog() {
 		1
 	' CHANGELOG.md > "$WORK_DIR/CHANGELOG.md"
 	cp "$WORK_DIR/CHANGELOG.md" CHANGELOG.md
-	ok "CHANGELOG.md lists cloudflared $version under $BOLD## [$tag]$RESET"
+	ok "CHANGELOG.md lists $update under $BOLD## [$tag]$RESET"
+}
+
+next_version() {
+	local major minor patch
+	IFS=. read -r major minor patch <<< "$1"
+	case "$2" in
+		none) echo "$1" ;;
+		patch) echo "$major.$minor.$((patch + 1))" ;;
+		minor) echo "$major.$((minor + 1)).0" ;;
+	esac
 }
 
 notes_url() { echo "https://github.com/$REPOSITORY/blob/refs/tags/$1/RELEASE_NOTES"; }
