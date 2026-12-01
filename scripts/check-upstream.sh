@@ -7,6 +7,7 @@ BUILD_FILES="Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scri
 DIFF_FILE="${DIFF_FILE:-/dev/null}"
 BODY_FILE="${BODY_FILE:-/dev/null}"
 VERSION_FILE=release.json
+CHANGE_DIRECTORY=.changes
 PATCH_FILE=src/patches/dependencies.patch
 WORK_DIR="$(mktemp -d)"
 
@@ -56,7 +57,7 @@ compare_with_pinned() {
 }
 
 check_unreleased() {
-	local current
+	local current count
 	current="$(git branch --show-current)"
 	image_version="$(jq -r .stable.image "$VERSION_FILE")"
 	new_image_version=
@@ -65,6 +66,8 @@ check_unreleased() {
 	elif [ "$image_version" = 0.0.0 ]; then
 		info "$VERSION_FILE sets 0.0.0, the first release ships $update"
 	else
+		count="$(git ls-files "$CHANGE_DIRECTORY" | grep -c '\.md$' || true)"
+		[ "$count" = 0 ] || die "$count change file(s) in $CHANGE_DIRECTORY/ would ship with $update, release them first with scripts/release.sh"
 		new_image_version="$(next_version "$image_version" "$bump")"
 	fi
 }
