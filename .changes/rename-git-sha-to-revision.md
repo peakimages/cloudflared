@@ -1,5 +1,5 @@
 ---
-type: changed
+type: refactored
 ---
 
-Name of the build argument `GIT_SHA` to `REVISION`
+Renamed the build argument `GIT_SHA` to `REVISION`
