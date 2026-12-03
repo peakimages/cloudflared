@@ -4,8 +4,6 @@ set -euo pipefail
 OPTION="$*"
 REPOSITORY=cloudflare/cloudflared
 BUILD_FILES="Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scripts/linux/build-packages-fips.sh"
-DIFF_FILE="${DIFF_FILE:-/dev/null}"
-BODY_FILE="${BODY_FILE:-/dev/null}"
 VERSION_FILE=release.json
 CHANGE_DIRECTORY=.changes
 PATCH_FILE=src/patches/dependencies.patch
@@ -24,7 +22,7 @@ cd "$(dirname "$0")/.."
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 main() {
-	[ -z "$OPTION" ] || die "'$OPTION' is not an option, expected none"
+	[[ "$OPTION" =~ ^(--pull-request)?$ ]] || die "'$OPTION' is not an option, expected --pull-request or none"
 	read_newest_release
 	compare_with_pinned
 	check_unreleased
@@ -33,10 +31,12 @@ main() {
 	list_dropped_dependencies
 	write_upstream_json
 	update_dockerfile
+	update_patch
 	link_release_notes
 	write_notes
 	update_version
 	update_changelog
+	open_pull_request
 }
 
 read_newest_release() {
@@ -95,7 +95,6 @@ compare_build_files() {
 	fi
 	info "the build files of cloudflared changed from $pinned to $BOLD$version$RESET, check the go build in src/Dockerfile against them"
 	sed 's/^/    /' "$WORK_DIR/build.diff"
-	cp "$WORK_DIR/build.diff" "$DIFF_FILE"
 }
 
 list_dropped_dependencies() {
@@ -127,6 +126,10 @@ update_dockerfile() {
 	ok "src/Dockerfile sets CLOUDFLARED_VERSION $BOLD$version$RESET"
 }
 
+update_patch() {
+	[ ! -f "$PATCH_FILE" ] || scripts/patch-dependencies.sh
+}
+
 link_release_notes() {
 	local skipped release
 	skipped="$(printf '%s\n' "$releases" "$pinned" "$version" | sort -Vu | awk -v from="$pinned" -v to="$version" '$0 == to { done = 1 } on && !done; $0 == from { on = 1 }')"
@@ -149,7 +152,7 @@ write_notes() {
 	{
 		printf -- '## Changes\n\n- Bump cloudflared version from v%s to v%s, see %s\n' "$pinned" "$version" "$notes"
 		[ -z "$dropped" ] || printf -- '- Drop %s from the dependency patch, as cloudflared v%s already requires the fixed versions\n' "$dropped" "$version"
-	} > "$BODY_FILE"
+	} > "$WORK_DIR/body.md"
 }
 
 update_version() {
@@ -157,7 +160,7 @@ update_version() {
 	[ "$new_image_version" != "$image_version" ] || return 0
 	jq --tab --arg version "$new_image_version" '.stable.image = $version' "$VERSION_FILE" > "$WORK_DIR/release.json"
 	cp "$WORK_DIR/release.json" "$VERSION_FILE"
-	printf -- '- Bump image version from v%s to v%s, the merge publishes it\n' "$image_version" "$new_image_version" >> "$BODY_FILE"
+	printf -- '- Bump image version from v%s to v%s, the merge publishes it\n' "$image_version" "$new_image_version" >> "$WORK_DIR/body.md"
 	ok "$VERSION_FILE sets the stable version $image_version → $BOLD$new_image_version$RESET"
 }
 
@@ -176,6 +179,32 @@ update_changelog() {
 	' CHANGELOG.md > "$WORK_DIR/CHANGELOG.md"
 	cp "$WORK_DIR/CHANGELOG.md" CHANGELOG.md
 	ok "CHANGELOG.md lists $update under $BOLD## [$tag]$RESET"
+}
+
+open_pull_request() {
+	local title="feat(release): bump cloudflared version to v$version" branch="feat/cloudflared-v$version" base new_pr open_pr
+	[ ! -s "$WORK_DIR/build.diff" ] || printf '\n> [!NOTE]\n> The build files of cloudflared changed from v%s to v%s, check the go build in src/Dockerfile against them:\n>\n> ~~~diff\n%s\n> ~~~\n' \
+		"$pinned" "$version" "$(sed 's/^/> /' "$WORK_DIR/build.diff")" >> "$WORK_DIR/body.md"
+	base="$(git branch --show-current)"
+	[ "$base" = main ] || branch="$branch-${base//\//-}"
+	if [ "$OPTION" != --pull-request ]; then
+		info "--pull-request opens $title from $branch"
+		return
+	fi
+	if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+		info "$branch exists on origin already, its pull request is open or the branch was kept"
+		return
+	fi
+	printf '\n> [!IMPORTANT]\n> Squash merge this PR to keep the commit history clean.\n' >> "$WORK_DIR/body.md"
+	gh auth setup-git
+	git switch --quiet --create "$branch"
+	git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --all --quiet --message "$title"
+	git push --quiet --set-upstream origin "$branch"
+	new_pr="$(gh pr create --base "$base" --head "$branch" --title "$title" --label bot/upstream --body-file "$WORK_DIR/body.md")"
+	for open_pr in $(gh pr list --label bot/upstream --base "$base" --json url --jq '.[].url'); do
+		[ "$open_pr" = "$new_pr" ] || gh pr close "$open_pr" --delete-branch --comment "Superseded by $new_pr"
+	done
+	ok "$BOLD$new_pr$RESET opens $title"
 }
 
 next_version() {
