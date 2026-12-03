@@ -213,7 +213,7 @@ merge_versions() { awk 'NF { name = $0; sub(/@[^@]*$/, "", name); if (!(name in 
 
 versions_json() { jq -cn '$ARGS.positional | map(capture("^(?<key>.+)@(?<value>[^@]+)$")) | from_entries' --args "$@"; }
 
-at_least() { [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | head -n 1)" = "${2#v}" ]; }
+at_least() { [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sed 's/-/~/' | sort -V | sed 's/~/-/' | head -n 1)" = "${2#v}" ]; }
 
 dockerfile_arg() { sed -n "s/^ARG $1=//p" src/Dockerfile; }
 
