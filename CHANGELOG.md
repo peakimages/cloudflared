@@ -6,13 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [v2026.12.0-v0.1.4] - 2026-12-03
-
-### Changed
-
-- cloudflared from v2026.11.2 to v2026.12.0, see its [release notes](https://github.com/cloudflare/cloudflared/blob/refs/tags/2026.12.0/RELEASE_NOTES)
-  - The patch for `github.com/gobwas/ws` and `github.com/gorilla/websocket` is no longer needed, as cloudflared v2026.12.0 already requires the fixed versions
-
 ## [v2026.11.2-v0.1.4] - 2026-11-26
 
 ### Security
