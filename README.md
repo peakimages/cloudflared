@@ -36,10 +36,16 @@ To see a comparison of this image with other popular cloudflared Docker images, 
 
 Create a tunnel in the Cloudflare dashboard under Zero Trust, Networks, Tunnels, and copy its token. The routes of the tunnel are set in the dashboard, the container only needs the token and runs `cloudflared tunnel run` by default.
 
+### Docker Pull
+
+```sh
+docker pull peakimages/cloudflared:2026.11.0-v0.1.0
+```
+
 > [!NOTE]
 > The layers of the image are compressed with zstd, pulling it needs Docker Engine 23.0 or later.
 
-### Docker
+### Docker Run
 
 ```sh
 docker run -d --name cloudflared --read-only -e TUNNEL_TOKEN=your-token peakimages/cloudflared
