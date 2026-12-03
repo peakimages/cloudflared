@@ -21,7 +21,7 @@ cloudflared is one Go binary that needs nothing but CA certificates. This image 
 - ✅ Private Metrics: The metrics port listens on `127.0.0.1`, it also serves the ingress rules, diagnostics and profiles
 - ✅ Smaller: Compiled from the release tag without symbol table and debug information, a third of the size of the official image
 - ✅ Patched Dependencies: A Go module with a known vulnerability is raised before Cloudflare releases the update, see [PATCHES.md](PATCHES.md)
-- ✅ FIPS 140-3: A `fips` flavor built with Go's certified cryptographic module
+- ✅ FIPS 140-3: A `fips` flavor built with Go's certified cryptographic module for `linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/ppc64le` and `linux/s390x`
 - ✅ Verified Source: The release tag must point to the pinned commit and every Go module must match `go.sum` before each compilation
 - ✅ Modern Architecture: Native health check, OCI labels, reproducible builds, provenance and SBOM attestations
 - ✅ Always Current: GitHub is checked every two hours and new cloudflared releases become new images
@@ -75,7 +75,7 @@ peakimages/cloudflared:{{cloudflared-version}}-{{flavor}}-v{{image-version}}
 | default | `runtime` | Every tunnel, from Docker Compose to Kubernetes             | `peakimages/cloudflared:2026.11.0-v0.1.0`      |
 | `fips`  | `runtime` | Environments that require FIPS 140-3 validated cryptography | `peakimages/cloudflared:2026.11.0-fips-v0.1.0` |
 
-The `fips` flavor only uses approved algorithms, TLS with AES-GCM and `X25519MLKEM768` or the NIST curves for the key exchange, and connects to the Cloudflare edge like the default.
+The `fips` flavor only uses approved algorithms, TLS with AES-GCM and `X25519MLKEM768` or the NIST curves for the key exchange, and connects to the Cloudflare edge like the default. It is only built for the five platforms its certificate covers.
 
 ### Tags
 

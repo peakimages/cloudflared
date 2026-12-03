@@ -88,6 +88,14 @@ jobs:
         line: ${{ fromJSON(needs.plan.outputs.lines) }}
         flavor: [default, fips]
         platform: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/riscv64, linux/ppc64le, linux/s390x, linux/386]
+        # The FIPS 140-3 certificate of the Go Cryptographic Module does not cover these platforms
+        exclude:
+          - flavor: fips
+            platform: linux/arm/v6
+          - flavor: fips
+            platform: linux/riscv64
+          - flavor: fips
+            platform: linux/386
         include:
           - platform: linux/amd64
             arch: amd64
