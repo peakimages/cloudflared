@@ -58,7 +58,7 @@ jobs:
           ref: ${{ matrix.branch }}
           persist-credentials: false
 
-      - name: Check GitHub and open a pull request for a new cloudflared release or newer dependencies
+      - name: Check GitHub and open a pull request for a new cloudflared release, newer dependencies or vulnerable Go modules
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/check-upstream.sh --pull-request

@@ -43,6 +43,10 @@ Every package manager runs in the image of its `ARG` in `src/Dockerfile`, nothin
 
 3. Commit `src/patches/dependencies.patch` and release a patch version of the image
 
+## Patch new vulnerabilities
+
+The check upstream workflow runs `scripts/patch-dependencies.sh --patch` every two hours. A Go module with a new vulnerability a version fixes gets a pull request, `fix(image): patch vulnerable Go modules` or part of the next cloudflared bump, which lists it under `Security` in `CHANGELOG.md` and releases a patch version once squash merged.
+
 ## Update cloudflared with a patch
 
 The build workflow runs `scripts/patch-dependencies.sh --check` before it builds. It fails when the pinned cloudflared requires a raised dependency itself, or when the patch no longer applies. The pull request that bumps cloudflared writes the patch again for the new release. It drops every dependency the release raises itself, and the whole file once none is left:

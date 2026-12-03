@@ -5,6 +5,7 @@ OPTION="$*"
 REPOSITORY=cloudflare/cloudflared
 BUILD_FILES="Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scripts/linux/build-packages-fips.sh"
 VERSION_FILE=release.json
+PATCH_FILE=src/patches/dependencies.patch
 CHANGE_DIRECTORY=.changes
 WORK_DIR="$(mktemp -d)"
 
@@ -28,6 +29,7 @@ main() {
 	write_upstream_json
 	update_dockerfile
 	check_dependencies
+	patch_vulnerabilities
 	check_unreleased
 	compare_go_versions
 	link_release_notes
@@ -90,6 +92,10 @@ update_dockerfile() {
 
 check_dependencies() {
 	UPDATES_FILE="$WORK_DIR/updates.tsv" scripts/check-dependencies.sh
+}
+
+patch_vulnerabilities() {
+	UPDATES_FILE="$WORK_DIR/updates.tsv" scripts/patch-dependencies.sh --patch
 	[ -s "$WORK_DIR/updates.tsv" ] || [ "$version" != "$pinned" ] || exit 0
 	[ -s "$WORK_DIR/updates.tsv" ] || return 0
 	dependencies="$(awk -F '\t' '!seen[$2]++ { names[++count] = $2 }
@@ -141,11 +147,15 @@ link_release_notes() {
 }
 
 write_notes() {
-	{
-		printf '### Changed\n\n'
-		[ "$version" = "$pinned" ] || printf -- '- cloudflared from v%s to v%s, see %s\n' "$pinned" "$version" "$notes"
-		cut -f 3 "$WORK_DIR/updates.tsv" | sed 's/^/- /'
-	} > "$WORK_DIR/notes.md"
+	local upstream=""
+	[ "$version" = "$pinned" ] || upstream="cloudflared from v$pinned to v$version, see $notes"
+	awk -F '\t' -v upstream="$upstream" '$1 == "security" { security = security "- " $3 "\n"; next } { changed = changed "- " $3 "\n" }
+		END {
+			if (upstream != "") changed = "- " upstream "\n" changed
+			if (security != "") printf "### Security\n\n%s", security
+			if (security != "" && changed != "") print ""
+			if (changed != "") printf "### Changed\n\n%s", changed
+		}' "$WORK_DIR/updates.tsv" > "$WORK_DIR/notes.md"
 }
 
 update_version() {
@@ -177,6 +187,8 @@ open_pull_request() {
 	local title branch base new_pr open_pr
 	if [ "$version" != "$pinned" ]; then
 		title="feat(release): bump cloudflared version to v$version" branch="feat/cloudflared-v$version"
+	elif ! grep -qv '^security' "$WORK_DIR/updates.tsv"; then
+		title="fix(image): patch vulnerable Go modules" branch="fix/vulnerable-go-modules-$(sha256sum "$PATCH_FILE" | cut -c 1-8)"
 	else
 		title="build(image): bump $dependencies" branch="build/image-dependencies-$(sha256sum src/Dockerfile | cut -c 1-8)"
 	fi
