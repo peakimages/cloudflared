@@ -9,10 +9,10 @@ ARG CLOUDFLARED_VERSION=2026.12.0
 ARG GO_IMAGE=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 # https://go.dev/doc/security/fips140
 ARG GO_FIPS140_MODULE=v1.0.0-c2097c7c
-# https://hub.docker.com/r/peakimages/alpine/tags?name=3.24.4-builder-v0.1.0
-ARG BASE_IMAGE=peakimages/alpine:3.24.4-builder-v0.1.0@sha256:488945ce8e060daac0860544c1fc8e6fe355c8d0c1b0f892b15787c81c208571
-ARG DISTRO=alpine-3.24
-# https://pkgs.alpinelinux.org/package/v3.24/main/x86_64/ca-certificates-bundle
+# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.0-builder-v0.2.0
+ARG BASE_IMAGE=peakimages/alpine:3.25.0-builder-v0.2.0@sha256:d73c5bfb7b3bb31304edf2e9bda3a3def7528bc624df2bfa64f245d168ff93d2
+ARG DISTRO=alpine-3.25
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/ca-certificates-bundle
 ARG CA_CERTIFICATES_VERSION=20261020-r0
 
 # Set by the build workflow
