@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2026.12.0-v0.2.0] - 2026-12-04
+
+### Breaking Changes
+
+- Removed the `fips` flavor for `linux/arm/v6`, `linux/386` and `linux/riscv64`, as these architectures are not covered by the [FIPS 140-3 certificate](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247) of the Go Cryptographic Module
+
+### Changed
+
+- Alpine from the 3.24 line to the 3.25 line with its packages, see its [release notes](https://alpinelinux.org/posts/alpine-3.25.0-released/)
+- Build stage from the official alpine image to the builder variant of [peakimages/alpine](https://github.com/peakimages/alpine)
+- cloudflared from v2026.11.2 to v2026.12.0, see its [release notes](https://github.com/cloudflare/cloudflared/blob/refs/tags/2026.12.0/RELEASE_NOTES)
+  - The patch for `github.com/gobwas/ws` and `github.com/gorilla/websocket` is no longer needed, as cloudflared v2026.12.0 requires the fixed versions itself
+
+### Fixed
+
+- Rebuilds giving another image once Alpine updated binutils, which strips the binary, or another package of the build stage, every package the build stage installs is now pinned
+- Rebuilds of an older commit giving a different image digest per platform once BuildKit or the Dockerfile frontend released a new version, every commit now pins the exact versions of buildx, BuildKit, the Dockerfile frontend and the SBOM generator it builds with
+
+### Refactored
+
+- Renamed the build argument `GIT_SHA` to `REVISION`
+
+### Maintenance
+
+- Added a check for Go modules of cloudflared with a known vulnerability, every two hours the upstream check scans the image with govulncheck and opens a pull request that patches them
+
 ## [v2026.11.2-v0.1.4] - 2026-11-26
 
 ### Security
