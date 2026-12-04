@@ -14,6 +14,10 @@ ARG BASE_IMAGE=peakimages/alpine:3.25.0-builder-v0.2.0@sha256:d73c5bfb7b3bb31304
 ARG DISTRO=alpine-3.25
 # https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/ca-certificates-bundle
 ARG CA_CERTIFICATES_VERSION=20261020-r0
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/binutils
+ARG BINUTILS_VERSION=2.45.1-r1
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/jq
+ARG JQ_VERSION=1.8.2-r0
 
 # Set by the build workflow
 ARG FLAVOR
@@ -30,7 +34,7 @@ ARG FLAVOR
 ARG TARGETARCH
 ARG TARGETVARIANT
 
-# git and jq are only used during the build stage, so they are not pinned to a specific version
+# git and jq come from the Alpine branch of the golang image and do not change the binary, so they are not pinned
 # hadolint ignore=DL3018
 RUN apk add --no-cache git jq
 
@@ -66,10 +70,10 @@ FROM ${BASE_IMAGE} AS build
 ARG CLOUDFLARED_VERSION
 ARG CA_CERTIFICATES_VERSION
 ARG FLAVOR
+ARG BINUTILS_VERSION
+ARG JQ_VERSION
 
-# binutils and jq are only used during the build stage, so they are not pinned to a specific version
-# hadolint ignore=DL3018
-RUN apk add --no-cache binutils jq ca-certificates-bundle=${CA_CERTIFICATES_VERSION}
+RUN apk add --no-cache binutils=${BINUTILS_VERSION} jq=${JQ_VERSION} ca-certificates-bundle=${CA_CERTIFICATES_VERSION}
 
 WORKDIR /src
 COPY --from=compile /src/cloudflared /src/
