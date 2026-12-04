@@ -47,7 +47,7 @@
 
 [^7]: The metrics port also serves profiles on `/debug/pprof`, the ingress rules on `/config` and diagnostics on `/diag`, and on all interfaces every container on the same network can read them.
 
-[^8]: Only a validated module counts for FIPS 140-3. The `fips` flavor is built with the Go Cryptographic Module v1.0.0, CMVP certificate 5247, https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247, and is the only FIPS image of cloudflared that is free. Cloudflare publishes no FIPS image, its FIPS packages are built with `GOFIPS140=latest`, the module of the Go toolchain, which is not validated.
+[^8]: Only a validated module counts for FIPS 140-3. The `fips` flavor is built with the Go Cryptographic Module v1.0.0, CMVP certificate 5247, https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247, and is the only FIPS image of cloudflared that is free. It is built for the five platforms the certificate covers, `linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/ppc64le` and `linux/s390x`. Cloudflare publishes no FIPS image, its FIPS packages are built with `GOFIPS140=latest`, the module of the Go toolchain, which is not validated.
 
 [^9]: cloudflared needs the CA bundle and nothing else, it logs in UTC and reads no time zone data, so every other package is more to patch and to scan.
 

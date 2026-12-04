@@ -22,6 +22,10 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
+env:
+  # https://github.com/docker/buildx/releases/tag/v0.39.1
+  BUILDX_VERSION: v0.39.1
+
 defaults:
   run:
     shell: bash
@@ -67,7 +71,7 @@ jobs:
     name: Publish release (${{ matrix.release.tag }})
     needs: [plan, build]
     permissions:
-      contents: write # create the GitHub release and its tag
+      contents: write # push the git tag and create the GitHub release
       packages: write # push the tested images to ghcr.io
     environment:
       name: release
@@ -81,75 +85,6 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: false
-
-      - name: Download the tested images
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: image-${{ matrix.release.name }}-*
-          path: ${{ runner.temp }}/images
-
-      - name: Log in to ghcr.io
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Log in to docker.io
-        uses: docker/login-action@v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Push the tested images of each flavor
-        env:
-          NAME: ${{ matrix.release.name }}
-          TAG: ${{ matrix.release.tag }}
-          FLAVORS: default,fips
-        run: |
-          for flavor in ${FLAVORS//,/ }; do
-            sources=()
-            for index in "$RUNNER_TEMP/images/image-$NAME-$flavor-"*/index.json; do
-              sources+=("oci-layout://${index%/index.json}@$(jq -r '.manifests[0].digest' "$index")")
-            done
-            labels="$(docker buildx imagetools inspect "${sources[0]}" --format '{{ json .Image.Config.Labels }}' \
-              | jq -r 'to_entries[] | "--annotation=index:\(.key)=\(.value)"')"
-            mapfile -t annotations <<< "$labels"
-            tag="${TAG#v}"
-            [ "$flavor" = default ] || tag="${tag%%-v*}-$flavor-v${tag#*-v}"
-            for repository in ghcr.io/peakimages/cloudflared docker.io/peakimages/cloudflared; do
-              docker buildx imagetools create "${annotations[@]}" --tag "$repository:$tag" "${sources[@]}"
-            done
-          done
-
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ matrix.release.tag }}
-          IMAGE_VERSION: ${{ matrix.release.image }}
-        run: |
-          args=(--title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/notes.md" --latest=false)
-          heading="## [$TAG]"
-          [[ "$IMAGE_VERSION" != *-* ]] || { args+=(--prerelease); heading="## [Unreleased]"; }
-          awk -v heading="$heading" 'index($0, heading) == 1 { inside = 1; next } /^## / { inside = 0 } inside { sub(/^### /, "## "); print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "${args[@]}"
-
-  tags:
-    name: Move tags
-    needs: publish
-    permissions:
-      contents: write # mark the GitHub release that latest points at as the latest release
-      packages: write # move the tags on ghcr.io
-    environment:
-      name: release
-      deployment: false
-    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
-    timeout-minutes: 10
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7.0.1
-        with:
           fetch-depth: 0
           persist-credentials: false
 
@@ -157,10 +92,17 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASES: ${{ needs.plan.outputs.releases }}
         run: |
           gh auth setup-git
           tags="$(scripts/plan-version.sh --tags)"
           echo "tags=$tags" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Download the tested image
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: image-${{ matrix.release.name }}
+          path: ${{ runner.temp }}/image
 
       - name: Log in to ghcr.io
         uses: docker/login-action@v4.8.0
@@ -175,27 +117,65 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Move the tags of each flavor on ghcr.io and docker.io
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+        with:
+          version: ${{ env.BUILDX_VERSION }}
+          driver: docker
+          cache-binary: false
+
+      - name: Push the tested image of each flavor with the tags that move to it
         env:
+          TAG: ${{ matrix.release.tag }}
           TAGS: ${{ steps.plan.outputs.tags }}
           FLAVORS: default,fips
         run: |
-          jq -r 'to_entries[] | "\(.key) \(.value)"' <<< "$TAGS" | while read -r tag release; do
+          for flavor in ${FLAVORS//,/ }; do
+            release="${TAG#v}" suffix="" tags=()
+            [ "$flavor" = default ] || release="${release%%-v*}-$flavor-v${release#*-v}" suffix="-$flavor"
+            for tag in "$release" $(jq -r --arg release "$TAG" --arg suffix "$suffix" 'to_entries[] | select(.value == $release) | .key + $suffix' <<< "$TAGS"); do
+              tags+=(--tag "ghcr.io/peakimages/cloudflared:$tag" --tag "docker.io/peakimages/cloudflared:$tag")
+            done
+            docker buildx imagetools create --prefer-index=false "${tags[@]}" "oci-layout://$RUNNER_TEMP/image:$flavor"
+          done
+
+      - name: Move the tags of each flavor that move on to an earlier release from ghcr.io
+        if: ${{ strategy.job-index == 0 }}
+        env:
+          RELEASES: ${{ needs.plan.outputs.releases }}
+          TAGS: ${{ steps.plan.outputs.tags }}
+          FLAVORS: default,fips
+        run: |
+          jq -r --argjson releases "$RELEASES" 'to_entries | map(select(.value | IN($releases[].tag) | not)) | group_by(.value)[] | "\(.[0].value) \(map(.key) | join(","))"' <<< "$TAGS" | while read -r target moving; do
             for flavor in ${FLAVORS//,/ }; do
-              from="${tag#v}" to="${release#v}"
-              [ "$flavor" = default ] || { from="$from-$flavor"; to="${to%%-v*}-$flavor-v${to#*-v}"; }
-              for repository in ghcr.io/peakimages/cloudflared docker.io/peakimages/cloudflared; do
-                docker buildx imagetools create --tag "$repository:$from" "$repository:$to"
+              release="${target#v}" suffix="" tags=()
+              [ "$flavor" = default ] || release="${release%%-v*}-$flavor-v${release#*-v}" suffix="-$flavor"
+              for tag in ${moving//,/ }; do
+                tags+=(--tag "ghcr.io/peakimages/cloudflared:$tag$suffix" --tag "docker.io/peakimages/cloudflared:$tag$suffix")
               done
+              docker buildx imagetools create --prefer-index=false "${tags[@]}" "ghcr.io/peakimages/cloudflared:$release"
             done
           done
 
-      - name: Mark the latest GitHub release
-        if: ${{ fromJSON(steps.plan.outputs.tags).latest }}
+      - name: Create the git tag
         env:
           GH_TOKEN: ${{ github.token }}
-          LATEST: ${{ fromJSON(steps.plan.outputs.tags).latest }}
-        run: gh release edit "$LATEST" --latest
+          TAG: ${{ matrix.release.tag }}
+        run: git push --quiet origin "$GITHUB_SHA:refs/tags/$TAG"
+
+      - name: Create the GitHub release of the line latest
+        if: ${{ matrix.release.name == 'latest' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.release.tag }}
+          IMAGE_VERSION: ${{ matrix.release.image }}
+          LATEST: ${{ fromJSON(steps.plan.outputs.tags).latest == matrix.release.tag }}
+        run: |
+          args=(--title "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --latest="$LATEST")
+          heading="## [$TAG]"
+          [[ "$IMAGE_VERSION" != *-* ]] || { args+=(--prerelease); heading="## [Unreleased]"; }
+          awk -v heading="$heading" 'index($0, heading) == 1 { inside = 1; next } /^## / { inside = 0 } inside { sub(/^### /, "## "); print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "${args[@]}"
 
   merge:
     name: Merge forward

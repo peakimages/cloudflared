@@ -4,6 +4,7 @@ set -euo pipefail
 OPTION="$*"
 BRANCH="${BRANCH:-}"
 PULL_REQUEST="${PULL_REQUEST:-}"
+RELEASES="${RELEASES:-}"
 VERSION_FILE=release.json
 ARTIFACT=image
 UPSTREAM_FILE=src/upstream.json
@@ -70,7 +71,7 @@ fetch_origin() {
 		die "could not fetch origin"
 	}
 	current="$(git branch --show-current)"
-	if [ -n "$current" ] && behind="$(git rev-list --count "HEAD..origin/$current" 2> /dev/null)"; then
+	if [ "$OPTION" != --tags ] && [ -n "$current" ] && behind="$(git rev-list --count "HEAD..origin/$current" 2> /dev/null)"; then
 		[ "$behind" = 0 ] || die "$current is $behind commit(s) behind origin/$current, pull first"
 	fi
 	tags="$(release_tags | sort -V)"
@@ -79,8 +80,8 @@ fetch_origin() {
 print_tags() {
 	local released
 	[ "$OPTION" = --tags ] || return 0
-	released="$(release_tags --points-at HEAD)"
-	moved_tags "$(grep -vxF -f <(echo "$released") <<< "$tags" || true)" "$tags" \
+	released="$(jq -r '.[].tag' <<< "$RELEASES")" && [ -n "$released" ] || die "RELEASES is '$RELEASES', expected the releases --release prints"
+	moved_tags "$(grep -vxF -f <(echo "$released") <<< "$tags" || true)" "$(printf '%s\n' "$tags" "$released" | sort -uV)" \
 		| jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add // {}'
 	exit 0
 }
@@ -104,7 +105,7 @@ check_version() {
 	else
 		[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] \
 			|| die "$VERSION_FILE sets '$version', expected major.minor.patch with an optional -alpha.N, -beta.N or -rc.N"
-		[ -z "$line" ] || [ "${version%%-*}" = "$line.0" ] || die "$VERSION_FILE sets $version, expected a prerelease of $line.0"
+		[ -z "$line" ] || ! newer "${version%%-*}" "$line.0" || die "$VERSION_FILE sets $version, expected a prerelease of $line.0"
 	fi
 	last="$(release_tags --merged HEAD | tag_versions | awk -v channel="$channel" 'channel == "preview" || !/-/' | newest)"
 	earlier="$(with_version "$version" <<< "$tags" | tail -n 1)"
@@ -113,6 +114,8 @@ check_version() {
 		info "$VERSION_FILE sets $version, $branch released $last already"
 	elif [ "$version" = 0.0.0 ]; then
 		info "$VERSION_FILE sets 0.0.0, $branch releases nothing before scripts/release.sh sets the first version"
+	elif [ -n "$line" ] && [ "${version%%-*}" != "$line.0" ]; then
+		info "$VERSION_FILE sets $version, $branch releases nothing before scripts/release.sh sets a prerelease of $line.0"
 	elif [ "$channel" = preview ] && [[ ! "$version" =~ -[a-z]+\.[1-9] ]]; then
 		info "$VERSION_FILE sets $version, $branch publishes numbered prereleases only"
 	elif [ "$channel" = preview ] && [ -n "$earlier" ]; then
@@ -158,6 +161,8 @@ select_releases() {
 check_unreleased() {
 	local count
 	[ -n "$releases" ] && [ -n "$earlier" ] || return 0
+	[ -z "$(upstream_lines | sed -n 2p)" ] || git diff --quiet "$earlier" HEAD -- "$UPSTREAM_FILE" \
+		|| die "$UPSTREAM_FILE changed since $earlier and would ship as $version, a release ships every line, set a new image version with scripts/release.sh"
 	count="$(git rev-list --no-merges "$earlier..HEAD" -- src ":(exclude)$PATCHES_DIR" | grep -cvxF -f <(git rev-list "$earlier..HEAD" -- "$UPSTREAM_FILE") || true)"
 	[ "$count" = 0 ] || die "$count commit(s) since $earlier change src/ outside $PATCHES_DIR/ and would ship as $version, release them first with scripts/release.sh"
 	count="$(git ls-tree --name-only HEAD "$CHANGE_DIRECTORY/" | grep -c '\.md$' || true)"

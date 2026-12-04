@@ -1,25 +1,30 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# https://github.com/moby/buildkit/releases/tag/dockerfile%2F1.29.0
 
 # Set by scripts/check-upstream.sh
-ARG CLOUDFLARED_VERSION=2026.11.2
+ARG CLOUDFLARED_VERSION=2026.12.0
 
 # Dependencies
 # https://hub.docker.com/_/golang/tags?name=1.27.4-alpine3.24
 ARG GO_IMAGE=golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 # https://go.dev/doc/security/fips140
 ARG GO_FIPS140_MODULE=v1.0.0-c2097c7c
-# https://hub.docker.com/_/alpine/tags?name=3.24.4
-ARG BASE_IMAGE=alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-ARG DISTRO=alpine-3.24
-# https://pkgs.alpinelinux.org/package/v3.24/main/x86_64/ca-certificates-bundle
+# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.0-builder-v0.2.0
+ARG BASE_IMAGE=peakimages/alpine:3.25.0-builder-v0.2.0@sha256:d73c5bfb7b3bb31304edf2e9bda3a3def7528bc624df2bfa64f245d168ff93d2
+ARG DISTRO=alpine-3.25
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/ca-certificates-bundle
 ARG CA_CERTIFICATES_VERSION=20261020-r0
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/binutils
+ARG BINUTILS_VERSION=2.45.1-r1
+# https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/jq
+ARG JQ_VERSION=1.8.2-r0
 
 # Set by the build workflow
 ARG FLAVOR
 ARG IMAGE_VERSION
 ARG SOURCE_DATE_EPOCH
 ARG CREATED
-ARG GIT_SHA
+ARG REVISION
 
 FROM --platform=${BUILDPLATFORM} ${GO_IMAGE} AS compile
 
@@ -29,7 +34,7 @@ ARG FLAVOR
 ARG TARGETARCH
 ARG TARGETVARIANT
 
-# git and jq are only used during the build stage, so they are not pinned to a specific version
+# git and jq come from the Alpine branch of the golang image and do not change the binary, so they are not pinned
 # hadolint ignore=DL3018
 RUN apk add --no-cache git jq
 
@@ -65,10 +70,10 @@ FROM ${BASE_IMAGE} AS build
 ARG CLOUDFLARED_VERSION
 ARG CA_CERTIFICATES_VERSION
 ARG FLAVOR
+ARG BINUTILS_VERSION
+ARG JQ_VERSION
 
-# binutils and jq are only used during the build stage, so they are not pinned to a specific version
-# hadolint ignore=DL3018
-RUN apk add --no-cache binutils jq ca-certificates-bundle=${CA_CERTIFICATES_VERSION}
+RUN apk add --no-cache binutils=${BINUTILS_VERSION} jq=${JQ_VERSION} ca-certificates-bundle=${CA_CERTIFICATES_VERSION}
 
 WORKDIR /src
 COPY --from=compile /src/cloudflared /src/
@@ -80,21 +85,21 @@ RUN sh /src/sbom.sh peakimages/cloudflared "PeakImages cloudflared" \
         "generic|cloudflared|${CLOUDFLARED_VERSION}|Apache-2.0|cloudflare:cloudflared|/usr/local/bin/cloudflared" \
         "apk|ca-certificates-bundle|/etc/ssl/certs/ca-certificates.crt"
 
-FROM scratch AS final
+FROM scratch AS runtime
 
 ARG DISTRO
 ARG CLOUDFLARED_VERSION
 ARG FLAVOR
 ARG IMAGE_VERSION
 ARG CREATED
-ARG GIT_SHA
+ARG REVISION
 
 COPY --from=build /rootfs/ /
 
 LABEL org.opencontainers.image.title="cloudflared" \
     org.opencontainers.image.description="Minimal, hardened cloudflared Docker image built from the tagged source." \
     org.opencontainers.image.version="${CLOUDFLARED_VERSION}${FLAVOR:+-}${FLAVOR}-v${IMAGE_VERSION}" \
-    org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.revision="${REVISION}" \
     org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.licenses="AGPL-3.0-or-later AND Apache-2.0" \
     org.opencontainers.image.authors="PeakImages" \

@@ -4,10 +4,9 @@ set -euo pipefail
 OPTION="$*"
 REPOSITORY=cloudflare/cloudflared
 BUILD_FILES="Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scripts/linux/build-packages-fips.sh"
-DIFF_FILE="${DIFF_FILE:-/dev/null}"
-BODY_FILE="${BODY_FILE:-/dev/null}"
 VERSION_FILE=release.json
 PATCH_FILE=src/patches/dependencies.patch
+CHANGE_DIRECTORY=.changes
 WORK_DIR="$(mktemp -d)"
 
 BOLD=$'\033[1m' BLUE=$'\033[34m' GREEN=$'\033[32m' RED=$'\033[31m' RESET=$'\033[0m'
@@ -23,17 +22,21 @@ cd "$(dirname "$0")/.."
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 main() {
-	[ -z "$OPTION" ] || die "'$OPTION' is not an option, expected none"
+	[[ "$OPTION" =~ ^(--pull-request)?$ ]] || die "'$OPTION' is not an option, expected --pull-request or none"
 	read_newest_release
 	compare_with_pinned
-	compare_go_versions
 	compare_build_files
-	list_dropped_dependencies
 	write_upstream_json
 	update_dockerfile
+	check_dependencies
+	patch_vulnerabilities
+	check_unreleased
+	compare_go_versions
 	link_release_notes
 	write_notes
+	update_version
 	update_changelog
+	open_pull_request
 }
 
 read_newest_release() {
@@ -46,24 +49,19 @@ read_newest_release() {
 
 compare_with_pinned() {
 	pinned="$(jq -r '.cloudflared.latest.version' src/upstream.json)"
+	bump="none" update=""
 	if [ "$version" = "$pinned" ]; then
 		ok "cloudflared $BOLD$pinned$RESET is pinned and the newest release on GitHub"
-		exit 0
+		return
 	fi
 	info "GitHub lists cloudflared $BOLD$version$RESET, $pinned is pinned"
-}
-
-compare_go_versions() {
-	local ours required
-	ours="$(sed -nE 's/^ARG GO_IMAGE=golang:([0-9.]+)-.*/\1/p' src/Dockerfile)"
-	required="$(fetch "$version" go.mod | sed -nE 's/^(go |toolchain go)([0-9.]+)$/\2/p' | sort -V | tail -n 1)"
-	[ "$(printf '%s\n' "$ours" "$required" | sort -V | head -n 1)" = "$required" ] \
-		|| die "cloudflared $version requires Go $required, src/Dockerfile builds with Go $ours"
-	ok "src/Dockerfile builds with Go $BOLD$ours$RESET, cloudflared $version requires Go $required"
+	update="cloudflared $version"
 }
 
 compare_build_files() {
 	local file
+	: > "$WORK_DIR/build.diff"
+	[ "$version" != "$pinned" ] || return 0
 	for file in ${BUILD_FILES//,/ }; do
 		fetch "$pinned" "$file" > "$WORK_DIR/pinned"
 		fetch "$version" "$file" > "$WORK_DIR/new"
@@ -75,26 +73,10 @@ compare_build_files() {
 	fi
 	info "the build files of cloudflared changed from $pinned to $BOLD$version$RESET, check the go build in src/Dockerfile against them"
 	sed 's/^/    /' "$WORK_DIR/build.diff"
-	cp "$WORK_DIR/build.diff" "$DIFF_FILE"
-}
-
-list_dropped_dependencies() {
-	local module raised required modules=()
-	dropped=
-	[ -f "$PATCH_FILE" ] || return 0
-	fetch "$version" go.mod > "$WORK_DIR/go.mod"
-	while IFS=@ read -r module raised; do
-		required="$(awk -v module="$module" '/^require \($/ { block = 1; next } /^\)/ { block = 0 } (block || sub(/^require /, "")) && $1 == module { print $2 }' "$WORK_DIR/go.mod")"
-		[ -n "$required" ] && [ "$(printf '%s\n' "$required" "$raised" | sort -V | head -n 1)" != "$raised" ] || modules+=("\`$module\`")
-	done < <(awk '/^diff --git/ { exit } NF == 2 { print $2 }' "$PATCH_FILE")
-	[ "${#modules[@]}" -gt 0 ] || return 0
-	printf -v dropped '%s, ' "${modules[@]}"
-	dropped="${dropped%, }"
-	[ "${#modules[@]}" -eq 1 ] || dropped="${dropped%, *} and ${dropped##*, }"
-	info "the patch drops $dropped, cloudflared $version requires the fixed version"
 }
 
 write_upstream_json() {
+	[ "$version" != "$pinned" ] || return 0
 	jq --tab --arg version "$version" --arg repository "https://github.com/$REPOSITORY" --arg commit "$commit" \
 		'.cloudflared.latest = {$version, $repository, $commit}' src/upstream.json > "$WORK_DIR/upstream.json"
 	cp "$WORK_DIR/upstream.json" src/upstream.json
@@ -102,13 +84,56 @@ write_upstream_json() {
 }
 
 update_dockerfile() {
+	[ "$version" != "$pinned" ] || return 0
 	sed -E "s|^ARG CLOUDFLARED_VERSION=.*|ARG CLOUDFLARED_VERSION=$version|" src/Dockerfile > "$WORK_DIR/Dockerfile"
 	cp "$WORK_DIR/Dockerfile" src/Dockerfile
 	ok "src/Dockerfile sets CLOUDFLARED_VERSION $BOLD$version$RESET"
 }
 
+check_dependencies() {
+	UPDATES_FILE="$WORK_DIR/updates.tsv" scripts/check-dependencies.sh
+}
+
+patch_vulnerabilities() {
+	UPDATES_FILE="$WORK_DIR/updates.tsv" scripts/patch-dependencies.sh --patch
+	[ -s "$WORK_DIR/updates.tsv" ] || [ "$version" != "$pinned" ] || exit 0
+	[ -s "$WORK_DIR/updates.tsv" ] || return 0
+	dependencies="$(awk -F '\t' '!seen[$2]++ { names[++count] = $2 }
+		END { if (count > 3) print count " dependencies"; else for (i = 1; i <= count; i++) printf "%s%s", names[i], (i == count ? "\n" : (i == count - 1 ? " and " : ", ")) }' "$WORK_DIR/updates.tsv")"
+	bump="patch"
+	! grep -q '^minor' "$WORK_DIR/updates.tsv" || bump="minor"
+	update="${update:+$update with }$dependencies"
+}
+
+check_unreleased() {
+	local current count
+	current="$(git branch --show-current)"
+	image_version="$(jq -r .stable.image "$VERSION_FILE")"
+	new_image_version=
+	if [[ "$current" =~ ^(next|release/v[0-9]+\.[0-9]+)$ ]]; then
+		info "$current publishes prereleases only, the next one ships $update"
+	elif [ "$image_version" = 0.0.0 ]; then
+		info "$VERSION_FILE sets 0.0.0, the first release ships $update"
+	else
+		count="$(git ls-files "$CHANGE_DIRECTORY" | grep -c '\.md$' || true)"
+		[ "$count" = 0 ] || die "$count change file(s) in $CHANGE_DIRECTORY/ would ship with $update, release them first with scripts/release.sh"
+		new_image_version="$(next_version "$image_version" "$bump")"
+	fi
+}
+
+compare_go_versions() {
+	local ours required
+	[ "$version" != "$pinned" ] || return 0
+	ours="$(sed -nE 's/^ARG GO_IMAGE=golang:([0-9.]+)-.*/\1/p' src/Dockerfile)"
+	required="$(fetch "$version" go.mod | sed -nE 's/^(go |toolchain go)([0-9.]+)$/\2/p' | sort -V | tail -n 1)"
+	[ "$(printf '%s\n' "$ours" "$required" | sort -V | head -n 1)" = "$required" ] \
+		|| die "cloudflared $version requires Go $required, src/Dockerfile builds with Go $ours"
+	ok "src/Dockerfile builds with Go $BOLD$ours$RESET, cloudflared $version requires Go $required"
+}
+
 link_release_notes() {
 	local skipped release
+	[ "$version" != "$pinned" ] || return 0
 	skipped="$(printf '%s\n' "$releases" "$pinned" "$version" | sort -Vu | awk -v from="$pinned" -v to="$version" '$0 == to { done = 1 } on && !done; $0 == from { on = 1 }')"
 	if [ -z "$skipped" ]; then
 		notes="its [release notes]($(notes_url "$version"))"
@@ -122,24 +147,29 @@ link_release_notes() {
 }
 
 write_notes() {
-	{
-		printf -- '### Changed\n\n- cloudflared from v%s to v%s, see %s\n' "$pinned" "$version" "$notes"
-		[ -z "$dropped" ] || printf '  - The patch for %s is no longer needed, as cloudflared v%s already requires the fixed versions\n' "$dropped" "$version"
-	} > "$WORK_DIR/notes.md"
-	{
-		printf -- '## Changes\n\n- Bump cloudflared version from v%s to v%s, see %s\n' "$pinned" "$version" "$notes"
-		[ -z "$dropped" ] || printf -- '- Drop %s from the dependency patch, as cloudflared v%s already requires the fixed versions\n' "$dropped" "$version"
-	} > "$BODY_FILE"
+	local upstream=""
+	[ "$version" = "$pinned" ] || upstream="cloudflared from v$pinned to v$version, see $notes"
+	awk -F '\t' -v upstream="$upstream" '$1 == "security" { security = security "- " $3 "\n"; next } { changed = changed "- " $3 "\n" }
+		END {
+			if (upstream != "") changed = "- " upstream "\n" changed
+			if (security != "") printf "### Security\n\n%s", security
+			if (security != "" && changed != "") print ""
+			if (changed != "") printf "### Changed\n\n%s", changed
+		}' "$WORK_DIR/updates.tsv" > "$WORK_DIR/notes.md"
+}
+
+update_version() {
+	[ -n "$new_image_version" ] || return 0
+	[ "$new_image_version" != "$image_version" ] || return 0
+	jq --tab --arg version "$new_image_version" '.stable.image = $version' "$VERSION_FILE" > "$WORK_DIR/release.json"
+	cp "$WORK_DIR/release.json" "$VERSION_FILE"
+	ok "$VERSION_FILE sets the stable version $image_version → $BOLD$new_image_version$RESET"
 }
 
 update_changelog() {
-	local branch tag
-	branch="$(git branch --show-current)"
-	if [[ "$branch" =~ ^(next|release/v[0-9]+\.[0-9]+)$ ]]; then
-		info "$branch publishes prereleases only, the next one ships cloudflared $version"
-		return
-	fi
-	tag="v$version-v$(jq -r .stable.image "$VERSION_FILE")"
+	local tag
+	[ -n "$new_image_version" ] || return 0
+	tag="v$version-v$new_image_version"
 	awk -v heading="## [$tag] - $(date +%Y-%m-%d)" -v notes="$WORK_DIR/notes.md" '
 		/^## \[v/ && !added {
 			print heading "\n"
@@ -150,7 +180,54 @@ update_changelog() {
 		1
 	' CHANGELOG.md > "$WORK_DIR/CHANGELOG.md"
 	cp "$WORK_DIR/CHANGELOG.md" CHANGELOG.md
-	ok "CHANGELOG.md lists cloudflared $version under $BOLD## [$tag]$RESET"
+	ok "CHANGELOG.md lists $update under $BOLD## [$tag]$RESET"
+}
+
+open_pull_request() {
+	local title branch base new_pr open_pr
+	if [ "$version" != "$pinned" ]; then
+		title="feat(release): bump cloudflared version to v$version" branch="feat/cloudflared-v$version"
+	elif ! grep -qv '^security' "$WORK_DIR/updates.tsv"; then
+		title="fix(image): patch vulnerable Go modules" branch="fix/vulnerable-go-modules-$(sha256sum "$PATCH_FILE" | cut -c 1-8)"
+	else
+		title="build(image): bump $dependencies" branch="build/image-dependencies-$(sha256sum src/Dockerfile | cut -c 1-8)"
+	fi
+	{
+		cat "$WORK_DIR/notes.md"
+		[ -z "$new_image_version" ] || printf '\nThe merge publishes v%s-v%s.\n' "$version" "$new_image_version"
+		[ ! -s "$WORK_DIR/build.diff" ] || printf '\n> [!NOTE]\n> The build files of cloudflared changed, check the go build in src/Dockerfile against them:\n>\n> ~~~diff\n%s\n> ~~~\n' \
+			"$(sed 's/^/> /' "$WORK_DIR/build.diff")"
+	} > "$WORK_DIR/body.md"
+	base="$(git branch --show-current)"
+	[ "$base" = main ] || branch="$branch-${base//\//-}"
+	if [ "$OPTION" != --pull-request ]; then
+		info "--pull-request opens $title from $branch"
+		return
+	fi
+	if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+		info "$branch exists on origin already, its pull request is open or the branch was kept"
+		return
+	fi
+	printf '\n> [!IMPORTANT]\n> Squash merge this PR to keep the commit history clean.\n' >> "$WORK_DIR/body.md"
+	gh auth setup-git
+	git switch --quiet --create "$branch"
+	git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --all --quiet --message "$title"
+	git push --quiet --set-upstream origin "$branch"
+	new_pr="$(gh pr create --base "$base" --head "$branch" --title "$title" --label bot/upstream --body-file "$WORK_DIR/body.md")"
+	for open_pr in $(gh pr list --label bot/upstream --base "$base" --json url --jq '.[].url'); do
+		[ "$open_pr" = "$new_pr" ] || gh pr close "$open_pr" --delete-branch --comment "Superseded by $new_pr"
+	done
+	ok "$BOLD$new_pr$RESET opens $title"
+}
+
+next_version() {
+	local major minor patch
+	IFS=. read -r major minor patch <<< "$1"
+	case "$2" in
+		none) echo "$1" ;;
+		patch) echo "$major.$minor.$((patch + 1))" ;;
+		minor) echo "$major.$((minor + 1)).0" ;;
+	esac
 }
 
 notes_url() { echo "https://github.com/$REPOSITORY/blob/refs/tags/$1/RELEASE_NOTES"; }

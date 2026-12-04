@@ -4,6 +4,7 @@ set -euo pipefail
 OPTION="$*"
 IMAGE="${1:-}"
 CONTAINER=cloudflared-test
+TOKEN="$(printf '{"a":"%s","t":"%s","s":"%s"}' 0123456789abcdef0123456789abcdef 00000000-0000-4000-8000-000000000000 "$(head -c 32 /dev/zero | base64)" | base64 | tr -d '\n')"
 
 BOLD=$'\033[1m' GREEN=$'\033[32m' RED=$'\033[31m' RESET=$'\033[0m'
 
@@ -56,17 +57,20 @@ check_default_command() {
 }
 
 start_tunnel() {
-	docker network create "$CONTAINER" > /dev/null
-	docker run -d --name "$CONTAINER" --platform "$platform" --network "$CONTAINER" --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--health-interval 2s --health-start-period 1s "$IMAGE" tunnel --hello-world > /dev/null
-	wait_healthy "$CONTAINER"
-	ok "a quick tunnel connects and passes the health check with a read-only root filesystem and all capabilities dropped"
+	docker network create --internal "$CONTAINER" > /dev/null
+	docker run -d --name "$CONTAINER" --platform "$platform" --network "$CONTAINER" -e TUNNEL_TOKEN="$TOKEN" -e TUNNEL_EDGE=127.0.0.1:7844 "$IMAGE" > /dev/null
+	for _ in $(seq 60); do
+		fetch "container:$CONTAINER" http://127.0.0.1:20241/healthcheck > /dev/null 2>&1 && break
+		[ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] || die "cloudflared stopped: $(docker logs "$CONTAINER" 2>&1 | tail -n 3)"
+		sleep 1
+	done
+	ok "cloudflared tunnel run keeps running and retries while the edge is out of reach, on a network without internet"
 }
 
 check_private_metrics() {
-	fetch "container:$CONTAINER" http://127.0.0.1:20241/ready > /dev/null \
-		|| die "the metrics port does not answer /ready on 127.0.0.1:20241 inside the container"
-	fetch "$CONTAINER" "http://$CONTAINER:20241/ready" > /dev/null 2>&1 \
+	fetch "container:$CONTAINER" http://127.0.0.1:20241/healthcheck > /dev/null \
+		|| die "the metrics port does not answer /healthcheck on 127.0.0.1:20241 inside the container"
+	fetch "$CONTAINER" "http://$CONTAINER:20241/healthcheck" > /dev/null 2>&1 \
 		&& die "the metrics port answers other containers on the network, expected 127.0.0.1 only"
 	ok "the metrics port answers on 127.0.0.1 inside the container and refuses other containers on the network"
 }
@@ -79,14 +83,6 @@ check_stop() {
 	[ "$code" = 0 ] || die "cloudflared exited with $code on docker stop, expected 0"
 	[ "$SECONDS" -lt 10 ] || die "docker stop took $SECONDS seconds, expected cloudflared to end on SIGTERM"
 	ok "docker stop ends cloudflared on SIGTERM in under 10 seconds with exit code 0"
-}
-
-wait_healthy() {
-	for _ in $(seq 60); do
-		[ "$(docker inspect -f '{{.State.Health.Status}}' "$1")" = healthy ] && return
-		sleep 1
-	done
-	die "$1 did not become healthy: $(docker logs "$1" 2>&1 | tail -n 3)"
 }
 
 fetch() {

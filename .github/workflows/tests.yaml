@@ -12,6 +12,14 @@ permissions: {}
 
 cache-mode: none
 
+env:
+  # https://github.com/jdx/mise/releases/tag/v2026.12.0
+  MISE_VERSION: 2026.12.0
+  # https://github.com/tonistiigi/binfmt/releases/tag/deploy/v10.2.3-68
+  BINFMT_IMAGE: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+  # https://github.com/github/gh-actions-lock/releases/tag/v0.5.1
+  GH_ACTIONS_LOCK_VERSION: v0.5.1
+
 defaults:
   run:
     shell: bash
@@ -29,15 +37,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the tools that mise.lock pins
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          cache: false
+
       - name: Lint the repository
-        run: scripts/lint.sh
+        run: mise run test:lint
 
       - name: Verify the action lockfile
         env:
           GH_TOKEN: ${{ github.token }}
-        # https://github.com/github/gh-actions-lock/releases/tag/v0.4.1
         run: |
-          gh extension install github/gh-actions-lock --pin v0.4.1
+          gh extension install github/gh-actions-lock --pin "$GH_ACTIONS_LOCK_VERSION"
           gh actions-lock --verify
 
   test:
@@ -52,6 +65,14 @@ jobs:
         line: ${{ fromJSON(inputs.lines) }}
         flavor: [default, fips]
         platform: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/riscv64, linux/ppc64le, linux/s390x, linux/386]
+        # The FIPS 140-3 certificate of the Go Cryptographic Module does not cover these platforms
+        exclude:
+          - flavor: fips
+            platform: linux/arm/v6
+          - flavor: fips
+            platform: linux/riscv64
+          - flavor: fips
+            platform: linux/386
         include:
           - platform: linux/amd64
             arch: amd64
@@ -98,7 +119,7 @@ jobs:
         if: ${{ matrix.qemu }}
         uses: docker/setup-qemu-action@v4.4.0
         with:
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 # https://github.com/tonistiigi/binfmt/releases/tag/deploy/v10.2.3-68
+          image: ${{ env.BINFMT_IMAGE }}
           cache-image: false
 
       - name: Switch Docker to the containerd image store
@@ -111,5 +132,14 @@ jobs:
       - name: Load the image
         run: tar -cf - -C "$RUNNER_TEMP/image" . | docker load
 
+      - name: Install mise
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install: false
+          cache: false
+
       - name: Test the image
-        run: scripts/test.sh peakimages/cloudflared:test
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: false # the tests need none of the linters
+        run: mise run test peakimages/cloudflared:test

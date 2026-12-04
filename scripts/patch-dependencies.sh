@@ -5,6 +5,10 @@ OPTION="$*"
 LOCKFILES="go.mod"
 PATCH_FILE=src/patches/dependencies.patch
 COREPACK=corepack@0.36.0
+GOVULNCHECK=golang.org/x/vuln/cmd/govulncheck@v1.10.0
+IMAGE="${IMAGE:-peakimages/cloudflared:local}"
+PUBLISHED_IMAGE=peakimages/cloudflared:latest
+UPDATES_FILE="${UPDATES_FILE:-/dev/null}"
 WORK_DIR="$(mktemp -d)"
 
 BOLD=$'\033[1m' BLUE=$'\033[34m' GREEN=$'\033[32m' YELLOW=$'\033[33m' RED=$'\033[31m' RESET=$'\033[0m'
@@ -21,11 +25,12 @@ cd "$(dirname "$0")/.."
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 main() {
-	[[ "$OPTION" =~ ^(--check|--remove([[:space:]][^-][^[:space:]]*)*|[^-][^[:space:]]*@[^[:space:]@]+([[:space:]][^-][^[:space:]]*@[^[:space:]@]+)*)?$ ]] \
-		|| die "'$OPTION' is not an option, expected name@version such as github.com/go-chi/chi/v5@v5.4.0, --remove with names, --check or none"
+	[[ "$OPTION" =~ ^(--check|--patch|--remove([[:space:]][^-][^[:space:]]*)*|[^-][^[:space:]]*@[^[:space:]@]+([[:space:]][^-][^[:space:]]*@[^[:space:]@]+)*)?$ ]] \
+		|| die "'$OPTION' is not an option, expected name@version such as github.com/go-chi/chi/v5@v5.4.0, --remove with names, --check, --patch or none"
 	list_dependencies "$@"
 	clone_pinned_release
 	[ "$OPTION" != --check ] || check_patch
+	[ "$OPTION" != --patch ] || scan_image
 	raise_dependencies
 	write_patch
 }
@@ -33,7 +38,7 @@ main() {
 list_dependencies() {
 	local name
 	{ [ ! -f "$PATCH_FILE" ] || awk '/^diff --git/ { exit } NF == 2 { print $2 }' "$PATCH_FILE"; } | merge_versions > "$WORK_DIR/listed"
-	if [ "${1:-}" = --check ]; then
+	if [ "${1:-}" = --check ] || [ "${1:-}" = --patch ]; then
 		cp "$WORK_DIR/listed" "$WORK_DIR/dependencies"
 	elif [ "${1:-}" = --remove ]; then
 		shift
@@ -76,6 +81,36 @@ check_patch() {
 	git -C "$WORK_DIR/source" apply --check "$PWD/$PATCH_FILE" 2> /dev/null || die "$PATCH_FILE does not apply to $project $version, run scripts/patch-dependencies.sh to write it again"
 	ok "$PATCH_FILE applies to $project $version"
 	exit 0
+}
+
+scan_image() {
+	local module shipped fixed raised advisories container image="$IMAGE"
+	docker image inspect "$image" > /dev/null 2>&1 || [ "$image" != peakimages/cloudflared:local ] || image="$PUBLISHED_IMAGE"
+	docker image inspect "$image" > /dev/null 2>&1 || docker pull --quiet "$image" > /dev/null || die "$image is neither built nor on Docker Hub"
+	mkdir "$WORK_DIR/source/.scan"
+	container="$(docker create "$image")"
+	docker cp --quiet "$container:/usr/local/bin/cloudflared" "$WORK_DIR/source/.scan/cloudflared"
+	docker rm "$container" > /dev/null
+	run_in GO_IMAGE .scan/cloudflared go run "$GOVULNCHECK" -mode binary -scan module -format json cloudflared
+	rm -rf "$WORK_DIR/source/.scan"
+	jq -r '.finding // empty | select(.trace[0].module != "stdlib" and .fixed_version) | "\(.trace[0].module) \(.trace[0].version) \(.fixed_version) \(.osv)"' \
+		"$WORK_DIR/output" | sort -u > "$WORK_DIR/findings"
+	if [ ! -s "$WORK_DIR/findings" ]; then
+		ok "cloudflared of $image holds no Go module with a vulnerability a version fixes"
+		return
+	fi
+	while read -r module shipped; do
+		fixed="$(awk -v module="$module" '$1 == module { print $3 }' "$WORK_DIR/findings" | sed 's/-/~/' | sort -V | sed 's/~/-/' | tail -n 1)"
+		[[ "$module" =~ ^[A-Za-z0-9._~/-]+$ && "$fixed" =~ ^v[0-9A-Za-z.+-]+$ ]] || die "govulncheck reports '$module' fixed in '$fixed', expected a module path and a version"
+		run_in GO_IMAGE go.mod sh -c "go list -m -f '{{.Version}}' '$module@>=$fixed' 2> /dev/null || echo '$fixed'"
+		raised="$(tail -n 1 "$WORK_DIR/output")"
+		advisories="$(awk -v module="$module" '$1 == module { print "[" $4 "](https://pkg.go.dev/vuln/" $4 ")" }' "$WORK_DIR/findings" | sort -u | paste -sd , - | sed 's/,/, /g; s/\(.*\), /\1 and /')"
+		echo "$module@$raised" >> "$WORK_DIR/dependencies"
+		printf "security\tvulnerable Go modules\tPatched \`%s\` from %s to %s for %s\n" "$module" "$shipped" "$raised" "$advisories" >> "$UPDATES_FILE"
+		info "cloudflared of $image holds $module $shipped, $BOLD$raised$RESET fixes $advisories"
+	done < <(cut -d ' ' -f 1,2 "$WORK_DIR/findings" | sort -u)
+	merge_versions < "$WORK_DIR/dependencies" > "$WORK_DIR/merged"
+	cp "$WORK_DIR/merged" "$WORK_DIR/dependencies"
 }
 
 raise_dependencies() {
@@ -213,7 +248,7 @@ merge_versions() { awk 'NF { name = $0; sub(/@[^@]*$/, "", name); if (!(name in 
 
 versions_json() { jq -cn '$ARGS.positional | map(capture("^(?<key>.+)@(?<value>[^@]+)$")) | from_entries' --args "$@"; }
 
-at_least() { [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | head -n 1)" = "${2#v}" ]; }
+at_least() { [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sed 's/-/~/' | sort -V | sed 's/~/-/' | head -n 1)" = "${2#v}" ]; }
 
 dockerfile_arg() { sed -n "s/^ARG $1=//p" src/Dockerfile; }
 

@@ -79,7 +79,7 @@ Missing description and license on ghcr.io
 - A prerelease writes the files under `## [Unreleased]`, keeps them and adds its version to the files that have none
 - A stable release writes the files under `## [v2026.11.0-v1.4.0] - <date>` and removes them
 - `scripts/undo-release.sh` brings the files back as they were
-- A new cloudflared version needs no file, its pull request adds its section
+- A new cloudflared version or a newer dependency needs no file, its pull request adds its section
 
 ## Backport a fix
 
