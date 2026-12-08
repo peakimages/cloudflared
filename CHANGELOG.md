@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2026.12.0-v0.2.1] - 2026-12-08
+
+### Changed
+
+- `golang` image of the `compile` stage from 1.27.4-alpine3.24 to 1.27.5-alpine3.25
+
 ## [v2026.12.0-v0.2.0] - 2026-12-04
 
 ### Breaking Changes
