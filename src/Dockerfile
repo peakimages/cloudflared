@@ -6,7 +6,7 @@ ARG CLOUDFLARED_VERSION=2026.12.0
 
 # Dependencies
 # https://hub.docker.com/_/golang/tags?name=1.27.5-alpine3.25
-ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:0b07b382df676c9676f48b3a675e0bf1b7fdd9b99d359351f2358fe9244d6eeb
+ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
 # https://go.dev/doc/security/fips140
 ARG GO_FIPS140_MODULE=v1.0.0-c2097c7c
 # https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.0-builder-v0.2.0
