@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2026.12.0-v0.2.3] - 2026-12-12
+
+### Security
+
+- Patched `golang.org/x/net` from v0.62.0 to v0.64.0 for [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052)
+
+### Changed
+
+- `peakimages/alpine` image of the `build` stage from 3.25.0-builder-v0.2.0 to 3.25.0-builder-v0.2.1
+
 ## [v2026.12.0-v0.2.2] - 2026-12-11
 
 ### Security
