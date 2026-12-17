@@ -2,15 +2,15 @@
 # https://github.com/moby/buildkit/releases/tag/dockerfile%2F1.29.0
 
 # Set by scripts/check-upstream.sh
-ARG CLOUDFLARED_VERSION=2026.12.0
+ARG CLOUDFLARED_VERSION=2026.12.2
 
 # Dependencies
 # https://hub.docker.com/_/golang/tags?name=1.27.5-alpine3.25
-ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
+ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d
 # https://go.dev/doc/security/fips140
 ARG GO_FIPS140_MODULE=v1.0.0-c2097c7c
-# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.0-builder-v0.2.0
-ARG BASE_IMAGE=peakimages/alpine:3.25.0-builder-v0.2.0@sha256:d73c5bfb7b3bb31304edf2e9bda3a3def7528bc624df2bfa64f245d168ff93d2
+# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.1-builder-v0.2.3
+ARG BASE_IMAGE=peakimages/alpine:3.25.1-builder-v0.2.3@sha256:dbd1f29d00255b39bbdf54d7ac9721b98f05ee3862c66993e111af8ce246328a
 ARG DISTRO=alpine-3.25
 # https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/ca-certificates-bundle
 ARG CA_CERTIFICATES_VERSION=20261020-r0
