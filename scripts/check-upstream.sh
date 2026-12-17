@@ -211,7 +211,10 @@ open_pull_request() {
 	printf '\n> [!IMPORTANT]\n> Squash merge this PR to keep the commit history clean.\n' >> "$WORK_DIR/body.md"
 	gh auth setup-git
 	git switch --quiet --create "$branch"
-	git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --all --quiet --message "$title"
+	git add --all -- "$VERSION_FILE" CHANGELOG.md src/Dockerfile src/upstream.json
+	# git commit --all skips a new patch, and git add fails on a path that is neither on disk nor tracked
+	[ ! -e "$PATCH_FILE" ] && [ -z "$(git ls-files -- "$PATCH_FILE")" ] || git add --all -- "$PATCH_FILE"
+	git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet --message "$title"
 	git push --quiet --set-upstream origin "$branch"
 	new_pr="$(gh pr create --base "$base" --head "$branch" --title "$title" --label bot/upstream --body-file "$WORK_DIR/body.md")"
 	for open_pr in $(gh pr list --label bot/upstream --base "$base" --json url --jq '.[].url'); do
