@@ -3,7 +3,7 @@ set -euo pipefail
 
 OPTION="$*"
 REPOSITORY=cloudflare/cloudflared
-BUILD_FILES="Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scripts/linux/build-packages-fips.sh"
+BUILD_FILES="Dockerfile,Makefile,check-fips.sh,.ci/scripts/linux/build-packages.sh,.ci/scripts/linux/build-packages-fips.sh"
 VERSION_FILE=release.json
 PATCH_FILE=src/patches/dependencies.patch
 CHANGE_DIRECTORY=.changes

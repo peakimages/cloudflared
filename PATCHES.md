@@ -8,6 +8,7 @@ A patch raises a dependency of cloudflared with a known vulnerability in the ima
 - Patch a dependency of cloudflared only for a known vulnerability, once a version fixes it
 - Drop a dependency from the patch once a cloudflared release requires the fixed version
 - Never patch the code of cloudflared, its fixes come with its releases
+- The Go standard library gets the patches in `.ci/patches/go-*.patch` of the cloudflared release, as its release builds do, `src/Dockerfile` applies them to the Go of `GO_IMAGE`
 
 ## Package managers
 

@@ -49,7 +49,13 @@ RUN jq --arg version "$CLOUDFLARED_VERSION" '.cloudflared[] | select(.version ==
 COPY --chmod=0644 patche[s]/dependencies.patch ./
 RUN if [ -f dependencies.patch ]; then git -C source apply --verbose /src/dependencies.patch; fi
 
+# Go standard library patches of the cloned cloudflared tag, such as the crypto/tls fix for ML-DSA origins
+RUN for patch in source/.ci/patches/go-*.patch; do \
+        if [ -f "$patch" ]; then git -C "$(go env GOROOT)" apply --verbose "/src/$patch"; fi; \
+    done
+
 ENV CGO_ENABLED=0 \
+    GOTOOLCHAIN=local \
     GOFLAGS="-mod=readonly -trimpath"
 
 WORKDIR /src/source
