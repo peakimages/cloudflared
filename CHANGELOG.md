@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - Patched `github.com/gobwas/ws` from v1.5.0 to v1.6.0 for [GO-2026-7150](https://pkg.go.dev/vuln/GO-2026-7150)
-- Patched `golang.org/x/net` from v0.62.0 to v0.64.0 for [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052)
+- `golang.org/x/net` from v0.62.0 to v0.64.0 for [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052), which cloudflared v2026.12.2 requires
 
 ### Changed
 
