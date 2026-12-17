@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2026.12.2-v0.2.3] - 2026-12-17
+
+### Security
+
+- Patched `github.com/gobwas/ws` from v1.5.0 to v1.6.0 for [GO-2026-7150](https://pkg.go.dev/vuln/GO-2026-7150)
+- `golang.org/x/net` from v0.62.0 to v0.64.0 for [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052), which cloudflared v2026.12.2 requires
+
+### Changed
+
+- cloudflared from v2026.12.0 to v2026.12.2, see the release notes of [v2026.12.1](https://github.com/cloudflare/cloudflared/blob/refs/tags/2026.12.1/RELEASE_NOTES) and [v2026.12.2](https://github.com/cloudflare/cloudflared/blob/refs/tags/2026.12.2/RELEASE_NOTES)
+- `golang` image of the `compile` stage 1.27.5-alpine3.25 to the digest of its rebuild
+- `peakimages/alpine` image of the `build` stage from 3.25.0-builder-v0.2.0 to 3.25.1-builder-v0.2.3
+
 ## [v2026.12.0-v0.2.2] - 2026-12-11
 
 ### Changed
