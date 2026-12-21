@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [v2026.12.2-v0.2.4] - 2026-12-21
+
+### Changed
+
+- `golang` image of the `compile` stage 1.27.5-alpine3.25 to the digest of its rebuild
+- `peakimages/alpine` image of the `build` stage from 3.25.1-builder-v0.2.3 to 3.25.1-builder-v0.2.4
+
 ## [v2026.12.2-v0.2.3] - 2026-12-17
 
 ### Security
