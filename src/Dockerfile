@@ -6,11 +6,11 @@ ARG CLOUDFLARED_VERSION=2026.12.2
 
 # Dependencies
 # https://hub.docker.com/_/golang/tags?name=1.27.5-alpine3.25
-ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d
+ARG GO_IMAGE=golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 # https://go.dev/doc/security/fips140
 ARG GO_FIPS140_MODULE=v1.0.0-c2097c7c
-# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.1-builder-v0.2.3
-ARG BASE_IMAGE=peakimages/alpine:3.25.1-builder-v0.2.3@sha256:dbd1f29d00255b39bbdf54d7ac9721b98f05ee3862c66993e111af8ce246328a
+# https://hub.docker.com/r/peakimages/alpine/tags?name=3.25.1-builder-v0.2.4
+ARG BASE_IMAGE=peakimages/alpine:3.25.1-builder-v0.2.4@sha256:a38a6ed02f915afad79c6a037632fcb31c00c9ea796d81f8eee0090de37b6675
 ARG DISTRO=alpine-3.25
 # https://pkgs.alpinelinux.org/package/v3.25/main/x86_64/ca-certificates-bundle
 ARG CA_CERTIFICATES_VERSION=20261020-r0
